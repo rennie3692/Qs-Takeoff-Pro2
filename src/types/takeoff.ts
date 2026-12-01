@@ -167,7 +167,47 @@ export interface DrawingSheet {
   rawFile?: File;
   scaleZones: ScaleZone[];
   defaultScale: string;
+  scaleConfirmed?: boolean;
+  scaleMethod?: 'calibrated' | 'standard' | 'custom' | 'auto';
+  scaleCheckStatus?: 'idle' | 'checking' | 'reliable' | 'needs_confirmation' | 'error';
+  scaleCheckSummary?: string;
+  detectedScaleRatio?: string;
+  extractedPdfText?: string;
+  aiAnalysisStatus?: 'idle' | 'analyzing' | 'completed' | 'error';
+  aiAnalysisSummary?: string;
+  rotation?: 0 | 90 | 180 | 270;
   hasRevisions?: boolean;
   revALabel: string;
   revBLabel?: string;
 }
+
+export type WorkflowStep =
+  | 'project'
+  | 'upload'
+  | 'scale'
+  | 'takeoff'
+  | 'measure'
+  | 'boq'
+  | 'export';
+
+export type ProjectCategory = 'Architectural' | 'Structural' | 'Residential' | 'Commercial';
+
+export interface TakeoffProject {
+  id: string;
+  name: string;
+  clientName?: string;
+  location?: string;
+  category: ProjectCategory;
+  currencyCode: string;
+  activeSheetId: string;
+  sheets: DrawingSheet[];
+  folders: FolderNode[];
+  measurements: MeasurementItem[];
+  scaleZones: ScaleZone[];
+  scaleConfirmed: boolean;
+  lastStep: WorkflowStep;
+  createdAt: number;
+  updatedAt: number;
+  isSample?: boolean;
+}
+

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   MeasurementItem,
   RecipeType,
@@ -19,19 +19,7 @@ import {
   getRoofPitchFactor,
   formatDim
 } from '../utils/geometry';
-import {
-  Sliders,
-  CheckSquare,
-  Square,
-  Compass,
-  Layers,
-  ChevronRight,
-  Info,
-  Ruler,
-  Boxes,
-  HelpCircle,
-  Tag
-} from 'lucide-react';
+import { ChevronDown, ChevronUp, X } from 'lucide-react';
 
 interface HiddenDimensionModalProps {
   isOpen: boolean;
@@ -41,6 +29,15 @@ interface HiddenDimensionModalProps {
   onSave: (updatedMeasurement: MeasurementItem) => void;
   onCancel: () => void;
 }
+
+const ELEMENT_TYPES: { id: RecipeType; label: string; hint: string }[] = [
+  { id: 'wall', label: 'Wall', hint: 'Height & thickness' },
+  { id: 'floor', label: 'Floor or slab', hint: 'Area, skirting & slab' },
+  { id: 'ceiling', label: 'Ceiling', hint: 'Area & perimeter drop' },
+  { id: 'roof', label: 'Roof', hint: 'Sloped area by pitch' },
+  { id: 'trench', label: 'Foundation trench', hint: 'Width & excavation depth' },
+  { id: 'count', label: 'Door or fixture', hint: 'Counted item' }
+];
 
 export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
   isOpen,
@@ -56,9 +53,9 @@ export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
   const [folderId, setFolderId] = useState(measurement.folderId);
   const [recipeType, setRecipeType] = useState<RecipeType>(measurement.recipeType);
   const [isUnlinked, setIsUnlinked] = useState(measurement.isUnlinkedMultiplier);
-  const [edgeTags, setEdgeTags] = useState<Record<number, EdgeTag>>(measurement.edgeTags || {});
+  const [edgeTags] = useState<Record<number, EdgeTag>>(measurement.edgeTags || {});
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Local recipe configs
   const [wallConfig, setWallConfig] = useState<WallRecipeConfig>(() => ({
     height: 2.8,
     thickness: 0.23,
@@ -66,7 +63,7 @@ export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
     outputArea: true,
     outputVolume: true,
     outputFormwork: false,
-    ...((measurement.recipeType === 'wall' ? measurement.recipeConfig : {}) as any)
+    ...((measurement.recipeType === 'wall' ? measurement.recipeConfig : {}) as Partial<WallRecipeConfig>)
   }));
 
   const [trenchConfig, setTrenchConfig] = useState<TrenchRecipeConfig>(() => ({
@@ -76,7 +73,7 @@ export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
     outputVolume: true,
     outputBeddingArea: true,
     outputShoring: true,
-    ...((measurement.recipeType === 'trench' ? measurement.recipeConfig : {}) as any)
+    ...((measurement.recipeType === 'trench' ? measurement.recipeConfig : {}) as Partial<TrenchRecipeConfig>)
   }));
 
   const [roofConfig, setRoofConfig] = useState<RoofRecipeConfig>(() => ({
@@ -88,7 +85,7 @@ export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
     outputEave: true,
     outputHip: true,
     outputRake: true,
-    ...((measurement.recipeType === 'roof' ? measurement.recipeConfig : {}) as any)
+    ...((measurement.recipeType === 'roof' ? measurement.recipeConfig : {}) as Partial<RoofRecipeConfig>)
   }));
 
   const [ceilingConfig, setCeilingConfig] = useState<CeilingRecipeConfig>(() => ({
@@ -96,7 +93,7 @@ export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
     outputCeilingArea: true,
     outputBulkheadTotal: true,
     outputCornice: true,
-    ...((measurement.recipeType === 'ceiling' ? measurement.recipeConfig : {}) as any)
+    ...((measurement.recipeType === 'ceiling' ? measurement.recipeConfig : {}) as Partial<CeilingRecipeConfig>)
   }));
 
   const [floorConfig, setFloorConfig] = useState<FloorRecipeConfig>(() => ({
@@ -107,41 +104,38 @@ export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
     autoDeductDoors: true,
     defaultDoorWidth: 0.9,
     outputSlabVolume: true,
-    ...((measurement.recipeType === 'floor' ? measurement.recipeConfig : {}) as any)
+    ...((measurement.recipeType === 'floor' ? measurement.recipeConfig : {}) as Partial<FloorRecipeConfig>)
   }));
 
   const [countConfig, setCountConfig] = useState<CountRecipeConfig>(() => ({
-    itemType: 'Door D-01 (900mm)',
+    itemType: 'Door (900mm)',
     width: 0.9,
     unitRate: 250,
-    ...((measurement.recipeType === 'count' ? measurement.recipeConfig : {}) as any)
+    ...((measurement.recipeType === 'count' ? measurement.recipeConfig : {}) as Partial<CountRecipeConfig>)
   }));
 
-  // Find scale info
   const sz = scaleZones.find(z => z.id === measurement.scaleZoneId) || scaleZones[0];
   const pxPerM = sz ? sz.pixelsPerMeter : 40;
 
-  // Geometry dimensions in 2D
   const measuredLength = lineLengthMeters(measurement.points, pxPerM);
   const measuredArea = polygonAreaMeters(measurement.points, pxPerM);
   const measuredPerimeter = polygonPerimeterMeters(measurement.points, pxPerM);
 
-  // Active folder multiplier
   const currentFolder = folders.find(f => f.id === folderId);
   const folderMultiplier = currentFolder ? currentFolder.multiplier : 1;
 
   const handleSave = () => {
-    let finalConfig: any = {};
-    if (recipeType === 'wall') finalConfig = wallConfig;
-    else if (recipeType === 'trench') finalConfig = trenchConfig;
-    else if (recipeType === 'roof') finalConfig = roofConfig;
-    else if (recipeType === 'ceiling') finalConfig = ceilingConfig;
-    else if (recipeType === 'floor') finalConfig = floorConfig;
-    else if (recipeType === 'count') finalConfig = countConfig;
+    let finalConfig: Record<string, unknown> = {};
+    if (recipeType === 'wall') finalConfig = { ...wallConfig };
+    else if (recipeType === 'trench') finalConfig = { ...trenchConfig };
+    else if (recipeType === 'roof') finalConfig = { ...roofConfig };
+    else if (recipeType === 'ceiling') finalConfig = { ...ceilingConfig };
+    else if (recipeType === 'floor') finalConfig = { ...floorConfig };
+    else if (recipeType === 'count') finalConfig = { ...countConfig };
 
     onSave({
       ...measurement,
-      name,
+      name: name.trim() || 'Measured Item',
       folderId,
       recipeType,
       recipeConfig: finalConfig,
@@ -152,631 +146,452 @@ export const HiddenDimensionModal: React.FC<HiddenDimensionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200">
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                Room & Construction Details
-              </h2>
-              <p className="text-xs text-slate-500">
-                Enter height, depth, or thickness to automatically calculate materials and costs
-              </p>
-            </div>
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Measurement details</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Measured on drawing:{' '}
+              <span className="font-mono font-medium text-slate-800 tabular-nums">
+                {measurement.tool === 'line'
+                  ? `${formatDim(measuredLength)} m length`
+                  : measurement.tool === 'count'
+                  ? `${measurement.points.length} ${measurement.points.length === 1 ? 'item' : 'items'}`
+                  : `${formatDim(measuredArea)} m² area (${formatDim(measuredPerimeter)} m perimeter)`}
+              </span>
+            </p>
           </div>
-          <div className="text-right">
-            <span className="text-[11px] font-semibold text-blue-800 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200 block mb-1">
-              Step 2 of 2
-            </span>
-            <span className="text-[11px] font-mono font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-              {measurement.tool.toUpperCase()}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Close"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5 text-sm text-slate-800 flex-1">
-          {/* Measured 2D Geometry Summary Card */}
-          <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div>
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                2D Measured Dimension
-              </span>
-              <span className="text-base font-mono font-bold text-blue-700">
-                {measurement.tool === 'line'
-                  ? `${formatDim(measuredLength)} m`
-                  : measurement.tool === 'count'
-                  ? `${measurement.points.length} Points`
-                  : `${formatDim(measuredArea)} m²`}
-              </span>
-            </div>
-            {measurement.tool !== 'line' && measurement.tool !== 'count' && (
-              <div>
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Perimeter (2D)
-                </span>
-                <span className="text-base font-mono font-bold text-slate-900">
-                  {formatDim(measuredPerimeter)} m
-                </span>
-              </div>
-            )}
-            <div>
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                Scale Calibration
-              </span>
-              <span className="text-xs font-mono font-bold text-emerald-700">
-                {sz?.ratio} ({sz?.pixelsPerMeter} px/m)
-              </span>
-            </div>
-          </div>
-
-          {/* Item Name & Target Folder */}
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Item Description / Name
-              </label>
+        {/* Body */}
+        <div className="p-6 overflow-y-auto space-y-5 flex-1 text-sm">
+          {/* Name & Room */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-slate-700">Item name</label>
               <input
                 type="text"
                 value={name}
                 onChange={e => setName(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-medium shadow-xs"
+                placeholder="e.g. Living Room Floor"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-teal-700"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Location Folder (Hierarchy)
-              </label>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-slate-700">Room or section</label>
               <select
                 value={folderId}
                 onChange={e => setFolderId(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 shadow-xs"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-teal-700"
               >
                 {folders.map(f => (
                   <option key={f.id} value={f.id}>
-                    {f.type === 'subfolder' ? `  ↳ ${f.name}` : f.name} (x{f.multiplier})
+                    {f.type === 'subfolder' ? `↳ ${f.name}` : f.name}
+                    {f.multiplier > 1 ? ` (×${f.multiplier})` : ''}
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          {/* Recipe Type Selector */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Select Construction Recipe Template
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: 'wall', label: 'Wall & Cavity', icon: Boxes, desc: 'Height, thk, area, vol' },
-                { id: 'trench', label: 'Trench Excavation', icon: Ruler, desc: 'Center-line offset & depth' },
-                { id: 'roof', label: 'Roofing & Slope', icon: Compass, desc: 'Pitch angle & edge tags' },
-                { id: 'ceiling', label: 'Ceilings & Drop', icon: Layers, desc: 'Bulkhead & auto-cornice' },
-                { id: 'floor', label: 'Floor & Skirting', icon: CheckSquare, desc: 'Auto-voids & doors' },
-                { id: 'count', label: 'Count Fitting', icon: Sliders, desc: 'Doors, columns, sanitary' }
-              ].map(r => {
-                const Icon = r.icon;
-                const active = recipeType === r.id;
+          {/* Element Type */}
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-slate-700">What are you measuring?</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ELEMENT_TYPES.map(item => {
+                const isSelected = recipeType === item.id;
                 return (
                   <button
-                    key={r.id}
+                    key={item.id}
                     type="button"
-                    onClick={() => setRecipeType(r.id as RecipeType)}
-                    className={`flex items-start gap-2 p-2.5 rounded-xl border text-left transition ${
-                      active
-                        ? 'bg-blue-50 border-blue-600 text-blue-950 shadow-xs'
-                        : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50 shadow-xs'
+                    onClick={() => setRecipeType(item.id)}
+                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-teal-700 bg-teal-50/60 text-slate-900'
+                        : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
-                    <div>
-                      <span className="font-bold block text-xs leading-tight">{r.label}</span>
-                      <span className="text-[10px] text-slate-500">{r.desc}</span>
-                    </div>
+                    <div className="text-xs font-semibold">{item.label}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{item.hint}</div>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* ============================================================ */}
-          {/* A. WALL RECIPE INPUTS                                        */}
-          {/* ============================================================ */}
+          {/* Primary Dimension Inputs (Clean & Focused per Type) */}
           {recipeType === 'wall' && (
-            <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <Boxes className="w-4 h-4 text-blue-600" />
-                Wall Volumetric Hidden Dimensions
-              </h3>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Wall Height (m)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    value={wallConfig.height}
-                    onChange={e => setWallConfig({ ...wallConfig, height: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                  />
-                  <span className="text-[11px] text-slate-500">e.g. 2.80m ceiling height</span>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Wall Thickness (m)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={wallConfig.thickness}
-                    onChange={e => setWallConfig({ ...wallConfig, thickness: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                  />
-                  <span className="text-[11px] text-slate-500">e.g. 0.23m (230mm brick)</span>
-                </div>
-              </div>
-
-              {/* Recipe Output Checkboxes */}
-              <div>
-                <span className="text-xs font-semibold text-slate-700 block mb-1.5">
-                  Output Columns to Measurement Sheet:
-                </span>
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={wallConfig.outputLinear}
-                      onChange={e => setWallConfig({ ...wallConfig, outputLinear: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>Linear Length (m) — <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">{formatDim(measuredLength)}m</code></span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={wallConfig.outputArea}
-                      onChange={e => setWallConfig({ ...wallConfig, outputArea: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>
-                      Vertical Wall Area (m²) — Formula: <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">Length * Height</code> ({formatDim(measuredLength * wallConfig.height)}m²)
-                    </span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={wallConfig.outputVolume}
-                      onChange={e => setWallConfig({ ...wallConfig, outputVolume: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>
-                      Wall Volume (m³) — Formula: <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">Length * Height * Thickness</code> ({formatDim(measuredLength * wallConfig.height * wallConfig.thickness)}m³)
-                    </span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={wallConfig.outputFormwork}
-                      onChange={e => setWallConfig({ ...wallConfig, outputFormwork: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>
-                      Wall Formwork (2 faces) — Formula: <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">2 * Length * Height</code> ({formatDim(2 * measuredLength * wallConfig.height)}m²)
-                    </span>
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================ */}
-          {/* A2. TRENCH EXCAVATION (Center-line Tool)                     */}
-          {/* ============================================================ */}
-          {recipeType === 'trench' && (
-            <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <Ruler className="w-4 h-4 text-amber-600" />
-                Substructure Center-line Trench Excavation
-              </h3>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Center-line Expansion Width (m)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    value={trenchConfig.centerLineWidth}
-                    onChange={e => setTrenchConfig({ ...trenchConfig, centerLineWidth: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                  />
-                  <span className="text-[11px] text-slate-500">e.g. 0.60m (600mm trench)</span>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Trench Depth (m)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    value={trenchConfig.depth}
-                    onChange={e => setTrenchConfig({ ...trenchConfig, depth: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                  />
-                  <span className="text-[11px] text-slate-500">e.g. 0.85m depth</span>
-                </div>
-              </div>
-
-              <div>
-                <span className="text-xs font-semibold text-slate-700 block mb-1.5">
-                  Output Columns to Measurement Sheet:
-                </span>
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={trenchConfig.outputVolume}
-                      onChange={e => setTrenchConfig({ ...trenchConfig, outputVolume: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>
-                      Trench Excavation (m³) — <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">Length * Width * Depth</code> ({formatDim(measuredLength * trenchConfig.centerLineWidth * trenchConfig.depth)}m³)
-                    </span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={trenchConfig.outputBeddingArea}
-                      onChange={e => setTrenchConfig({ ...trenchConfig, outputBeddingArea: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>
-                      Trench Bottom Bedding Area (m²) — <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">Length * Width</code> ({formatDim(measuredLength * trenchConfig.centerLineWidth)}m²)
-                    </span>
-                  </label>
-
-                  <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={trenchConfig.outputShoring}
-                      onChange={e => setTrenchConfig({ ...trenchConfig, outputShoring: e.target.checked })}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span>
-                      Earthwork Shoring (m²) — <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">2 * Length * Depth</code> ({formatDim(2 * measuredLength * trenchConfig.depth)}m²)
-                    </span>
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================ */}
-          {/* B. ROOFING RECIPE (Pitch Factor & Edge Tagging)             */}
-          {/* ============================================================ */}
-          {recipeType === 'roof' && (
-            <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <Compass className="w-4 h-4 text-indigo-600" />
-                Roofing Slope & Pitch Factor Calculation
-              </h3>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Roof Pitch Angle (Degrees)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      step="1"
-                      min="0"
-                      max="85"
-                      value={roofConfig.pitchDegrees}
-                      onChange={e => setRoofConfig({ ...roofConfig, pitchDegrees: parseFloat(e.target.value) || 0 })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                    />
-                    <span className="text-sm font-semibold text-slate-700">°</span>
-                  </div>
-                  <span className="text-[11px] text-slate-500">e.g. 30° pitch (~7:12 ratio)</span>
-                </div>
-
-                <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-xs">
-                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Calculated Pitch Factor</span>
-                  {(() => {
-                    const { factor } = getRoofPitchFactor(roofConfig.pitchDegrees);
-                    const sloped = measuredArea * factor;
-                    return (
-                      <div>
-                        <span className="text-base font-mono font-bold text-indigo-600">
-                          {formatDim(factor, 4)}x
-                        </span>
-                        <p className="text-[11px] text-slate-600 mt-1">
-                          True Sloped Area: <code className="bg-slate-50 px-1 py-0.5 rounded">{formatDim(measuredArea)}m² / cos({roofConfig.pitchDegrees}°) = {formatDim(sloped)}m²</code>
-                        </p>
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-
-              {/* Edge Tagging Guide */}
-              <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl">
-                <span className="text-xs font-bold text-indigo-900 flex items-center gap-1 mb-1">
-                  <Tag className="w-3.5 h-3.5 text-indigo-600" />
-                  Edge Tagging for Ridge, Valley, & Eaves:
-                </span>
-                <p className="text-xs text-indigo-800">
-                  On the canvas, click the circular letter badge on any roof polygon edge to tag it as <strong>R</strong>idge, <strong>V</strong>alley, <strong>E</strong>ave, or <strong>H</strong>ip to automatically generate flashing and gutter quantities.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={roofConfig.outputSlopedArea}
-                    onChange={e => setRoofConfig({ ...roofConfig, outputSlopedArea: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Output True Sloped Area (m²) [Plan / cos(pitch)]</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={roofConfig.outputRidge}
-                    onChange={e => setRoofConfig({ ...roofConfig, outputRidge: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Output Ridge Capping from Tagged Edges</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={roofConfig.outputValley}
-                    onChange={e => setRoofConfig({ ...roofConfig, outputValley: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Output Valley Gutter from Tagged Edges</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={roofConfig.outputEave}
-                    onChange={e => setRoofConfig({ ...roofConfig, outputEave: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Output Eaves Gutters & Fascias</span>
-                </label>
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================ */}
-          {/* C. CEILINGS & FINISHES (Vertical Drop Bulkhead, Auto-Cornice)*/}
-          {/* ============================================================ */}
-          {recipeType === 'ceiling' && (
-            <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-teal-600" />
-                Ceiling Bulkhead & Cornice Recipe
-              </h3>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Bulkhead Vertical Drop (m)
-                </label>
+            <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Wall height (m)</label>
                 <input
                   type="number"
                   step="0.05"
-                  value={ceilingConfig.bulkheadDrop}
-                  onChange={e => setCeilingConfig({ ...ceilingConfig, bulkheadDrop: parseFloat(e.target.value) || 0 })}
-                  className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
+                  value={wallConfig.height}
+                  onChange={e => setWallConfig({ ...wallConfig, height: parseFloat(e.target.value) || 0 })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
                 />
                 <span className="text-[11px] text-slate-500">
-                  Formula: <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">Ceiling Area + (Perimeter * Drop Height)</code>
+                  Area: {formatDim(measuredLength * wallConfig.height)} m²
                 </span>
               </div>
-
-              <div className="space-y-2">
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={ceilingConfig.outputBulkheadTotal}
-                    onChange={e => setCeilingConfig({ ...ceilingConfig, outputBulkheadTotal: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>
-                    Calculated Total Ceiling Area with Bulkheads ({formatDim(measuredArea + measuredPerimeter * ceilingConfig.bulkheadDrop)}m²)
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={ceilingConfig.outputCornice}
-                    onChange={e => setCeilingConfig({ ...ceilingConfig, outputCornice: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>
-                    Auto-Cornice from Room Perimeter ({formatDim(measuredPerimeter)}m)
-                  </span>
-                </label>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Wall thickness (m)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={wallConfig.thickness}
+                  onChange={e => setWallConfig({ ...wallConfig, thickness: parseFloat(e.target.value) || 0 })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+                />
+                <span className="text-[11px] text-slate-500">
+                  Volume: {formatDim(measuredLength * wallConfig.height * wallConfig.thickness)} m³
+                </span>
               </div>
             </div>
           )}
 
-          {/* ============================================================ */}
-          {/* D. FLOORING & SKIRTING (Auto-Voids & Door Deductions)        */}
-          {/* ============================================================ */}
           {recipeType === 'floor' && (
-            <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <CheckSquare className="w-4 h-4 text-emerald-600" />
-                Flooring, Voids, & Method 2 Door Deductions
-              </h3>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Slab Thickness (m)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={floorConfig.thickness}
-                    onChange={e => setFloorConfig({ ...floorConfig, thickness: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                  />
-                  <span className="text-[11px] text-slate-500">e.g. 0.15m (150mm slab)</span>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Default Door Width (m)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    value={floorConfig.defaultDoorWidth}
-                    onChange={e => setFloorConfig({ ...floorConfig, defaultDoorWidth: parseFloat(e.target.value) || 0 })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                  />
-                  <span className="text-[11px] text-slate-500">For Method 2 door skirting deduction</span>
-                </div>
+            <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Slab thickness (m)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={floorConfig.thickness}
+                  onChange={e => setFloorConfig({ ...floorConfig, thickness: parseFloat(e.target.value) || 0 })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+                />
+                <span className="text-[11px] text-slate-500">e.g. 0.15 m for 150 mm slab</span>
               </div>
-
-              <div className="space-y-2">
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={floorConfig.outputNetArea}
-                    onChange={e => setFloorConfig({ ...floorConfig, outputNetArea: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Net Floor Finish Area (Auto-deducts internal voids)</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={floorConfig.outputSkirting}
-                    onChange={e => setFloorConfig({ ...floorConfig, outputSkirting: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>
-                    Method 2 Skirting: Automatically subtract <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200">Door Width * Count</code>
-                  </span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={floorConfig.outputSlabVolume}
-                    onChange={e => setFloorConfig({ ...floorConfig, outputSlabVolume: e.target.checked })}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Concrete Slab Volume (Net Area * Thickness)</span>
-                </label>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Standard door width (m)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={floorConfig.defaultDoorWidth}
+                  onChange={e =>
+                    setFloorConfig({ ...floorConfig, defaultDoorWidth: parseFloat(e.target.value) || 0 })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+                />
+                <span className="text-[11px] text-slate-500">Subtracted from skirting length</span>
               </div>
             </div>
           )}
 
-          {/* ============================================================ */}
-          {/* E. COUNT RECIPE                                              */}
-          {/* ============================================================ */}
+          {recipeType === 'trench' && (
+            <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Trench width (m)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={trenchConfig.centerLineWidth}
+                  onChange={e =>
+                    setTrenchConfig({ ...trenchConfig, centerLineWidth: parseFloat(e.target.value) || 0 })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Trench depth (m)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={trenchConfig.depth}
+                  onChange={e => setTrenchConfig({ ...trenchConfig, depth: parseFloat(e.target.value) || 0 })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+                />
+              </div>
+            </div>
+          )}
+
+          {recipeType === 'roof' && (
+            <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100 items-end">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Roof pitch (degrees)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="85"
+                  value={roofConfig.pitchDegrees}
+                  onChange={e =>
+                    setRoofConfig({ ...roofConfig, pitchDegrees: parseFloat(e.target.value) || 0 })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+                />
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                <div className="text-slate-500">True sloped area</div>
+                <div className="font-mono font-semibold text-slate-900 tabular-nums mt-0.5">
+                  {formatDim(measuredArea * getRoofPitchFactor(roofConfig.pitchDegrees).factor)} m²
+                </div>
+              </div>
+            </div>
+          )}
+
+          {recipeType === 'ceiling' && (
+            <div className="pt-2 border-t border-slate-100 space-y-1">
+              <label className="block text-xs font-medium text-slate-700">
+                Vertical drop / bulkhead height (m)
+              </label>
+              <input
+                type="number"
+                step="0.05"
+                value={ceilingConfig.bulkheadDrop}
+                onChange={e =>
+                  setCeilingConfig({ ...ceilingConfig, bulkheadDrop: parseFloat(e.target.value) || 0 })
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+              />
+              <span className="text-[11px] text-slate-500">Set to 0 for a flat ceiling without drops.</span>
+            </div>
+          )}
+
           {recipeType === 'count' && (
-            <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <Sliders className="w-4 h-4 text-blue-600" />
-                Count Item Settings
-              </h3>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Component Type
-                  </label>
-                  <input
-                    type="text"
-                    value={countConfig.itemType}
-                    onChange={e => setCountConfig({ ...countConfig, itemType: e.target.value })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 shadow-xs"
-                    placeholder="e.g. Door D-01 (900mm)"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Opening Width (m) [for Method 2 Deduction]
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    value={countConfig.width || 0.9}
-                    onChange={e => setCountConfig({ ...countConfig, width: parseFloat(e.target.value) || 0.9 })}
-                    className="w-full bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 font-mono shadow-xs"
-                  />
-                </div>
+            <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Fixture or item label</label>
+                <input
+                  type="text"
+                  value={countConfig.itemType}
+                  onChange={e => setCountConfig({ ...countConfig, itemType: e.target.value })}
+                  placeholder="e.g. Door (900mm)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-teal-700"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-slate-700">Opening width (m)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={countConfig.width || 0.9}
+                  onChange={e =>
+                    setCountConfig({ ...countConfig, width: parseFloat(e.target.value) || 0.9 })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:border-teal-700"
+                />
               </div>
             </div>
           )}
 
-          {/* Folder Multiplier Linking / Unlinking */}
-          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-            <div>
-              <span className="text-xs font-semibold text-slate-800 block">
-                Typical Unit Multiplier Linking
-              </span>
-              <span className="text-[11px] text-slate-500">
-                Room repeat count is <strong>x{folderMultiplier}</strong>. Unlink if this item does not repeat.
-              </span>
-            </div>
+          {/* Progressive Disclosure: Advanced Output & Multiplier Options */}
+          <div className="pt-2 border-t border-slate-100">
             <button
               type="button"
-              onClick={() => setIsUnlinked(!isUnlinked)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition border shadow-xs ${
-                isUnlinked
-                  ? 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
-                  : 'bg-blue-50 border-blue-300 text-blue-700 hover:bg-blue-100'
-              }`}
+              onClick={() => setShowAdvanced(!showAdvanced)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
             >
-              {isUnlinked ? 'Un-linked (Factor = x1)' : `Linked (Factor = x${folderMultiplier})`}
+              {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              <span>Advanced calculation options</span>
             </button>
+
+            {showAdvanced && (
+              <div className="mt-3 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                {recipeType === 'wall' && (
+                  <div className="space-y-2">
+                    <div className="font-medium text-slate-700">Include in Bill of Quantities:</div>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={wallConfig.outputLinear}
+                        onChange={e => setWallConfig({ ...wallConfig, outputLinear: e.target.checked })}
+                      />
+                      <span>Linear length ({formatDim(measuredLength)} m)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={wallConfig.outputArea}
+                        onChange={e => setWallConfig({ ...wallConfig, outputArea: e.target.checked })}
+                      />
+                      <span>Wall face area ({formatDim(measuredLength * wallConfig.height)} m²)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={wallConfig.outputVolume}
+                        onChange={e => setWallConfig({ ...wallConfig, outputVolume: e.target.checked })}
+                      />
+                      <span>Wall volume ({formatDim(measuredLength * wallConfig.height * wallConfig.thickness)} m³)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={wallConfig.outputFormwork}
+                        onChange={e => setWallConfig({ ...wallConfig, outputFormwork: e.target.checked })}
+                      />
+                      <span>Wall formwork — both faces ({formatDim(2 * measuredLength * wallConfig.height)} m²)</span>
+                    </label>
+                  </div>
+                )}
+
+                {recipeType === 'floor' && (
+                  <div className="space-y-2">
+                    <div className="font-medium text-slate-700">Include in Bill of Quantities:</div>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={floorConfig.outputNetArea}
+                        onChange={e => setFloorConfig({ ...floorConfig, outputNetArea: e.target.checked })}
+                      />
+                      <span>Floor finish area (subtracts internal openings automatically)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={floorConfig.outputSkirting}
+                        onChange={e => setFloorConfig({ ...floorConfig, outputSkirting: e.target.checked })}
+                      />
+                      <span>Perimeter skirting (subtracts counted door widths)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={floorConfig.outputSlabVolume}
+                        onChange={e => setFloorConfig({ ...floorConfig, outputSlabVolume: e.target.checked })}
+                      />
+                      <span>Concrete slab volume</span>
+                    </label>
+                  </div>
+                )}
+
+                {recipeType === 'trench' && (
+                  <div className="space-y-2">
+                    <div className="font-medium text-slate-700">Include in Bill of Quantities:</div>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={trenchConfig.outputVolume}
+                        onChange={e => setTrenchConfig({ ...trenchConfig, outputVolume: e.target.checked })}
+                      />
+                      <span>Excavation volume (m³)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={trenchConfig.outputBeddingArea}
+                        onChange={e => setTrenchConfig({ ...trenchConfig, outputBeddingArea: e.target.checked })}
+                      />
+                      <span>Trench bottom bedding area (m²)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={trenchConfig.outputShoring}
+                        onChange={e => setTrenchConfig({ ...trenchConfig, outputShoring: e.target.checked })}
+                      />
+                      <span>Trench side support / shoring (m²)</span>
+                    </label>
+                  </div>
+                )}
+
+                {recipeType === 'ceiling' && (
+                  <div className="space-y-2">
+                    <div className="font-medium text-slate-700">Include in Bill of Quantities:</div>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={ceilingConfig.outputBulkheadTotal}
+                        onChange={e => setCeilingConfig({ ...ceilingConfig, outputBulkheadTotal: e.target.checked })}
+                      />
+                      <span>Total ceiling area including drops</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={ceilingConfig.outputCornice}
+                        onChange={e => setCeilingConfig({ ...ceilingConfig, outputCornice: e.target.checked })}
+                      />
+                      <span>Perimeter cornice length</span>
+                    </label>
+                  </div>
+                )}
+
+                {recipeType === 'roof' && (
+                  <div className="space-y-2">
+                    <div className="font-medium text-slate-700">Include in Bill of Quantities:</div>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={roofConfig.outputSlopedArea}
+                        onChange={e => setRoofConfig({ ...roofConfig, outputSlopedArea: e.target.checked })}
+                      />
+                      <span>True sloped roof area</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={roofConfig.outputRidge}
+                        onChange={e => setRoofConfig({ ...roofConfig, outputRidge: e.target.checked })}
+                      />
+                      <span>Ridge capping from tagged edges</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={roofConfig.outputEave}
+                        onChange={e => setRoofConfig({ ...roofConfig, outputEave: e.target.checked })}
+                      />
+                      <span>Eaves gutters & fascias from tagged edges</span>
+                    </label>
+                  </div>
+                )}
+
+                {folderMultiplier > 1 && (
+                  <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-medium text-slate-800">Repeat multiplier</div>
+                      <div className="text-slate-500">
+                        This section repeats ×{folderMultiplier}. Turn off if this item occurs only once.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsUnlinked(!isUnlinked)}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-medium shrink-0 cursor-pointer ${
+                        isUnlinked
+                          ? 'border-slate-300 bg-white text-slate-700'
+                          : 'border-teal-700 bg-teal-50 text-teal-800'
+                      }`}
+                    >
+                      {isUnlinked ? 'Single (×1)' : `Repeat (×${folderMultiplier})`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        {/* Footer */}
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition"
+            className="text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={handleSave}
-            className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition flex items-center gap-1.5"
+            className="px-5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors cursor-pointer"
           >
-            Save & Add to Calculation Sheet
-            <ChevronRight className="w-4 h-4" />
+            Save measurement
           </button>
         </div>
       </div>

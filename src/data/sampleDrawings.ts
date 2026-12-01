@@ -72,6 +72,9 @@ export const SAMPLE_SHEETS: DrawingSheet[] = [
     type: 'vector',
     scaleZones: INITIAL_SCALE_ZONES,
     defaultScale: '1:100',
+    scaleConfirmed: true,
+    scaleMethod: 'standard',
+    rotation: 0,
     hasRevisions: true,
     revALabel: 'Rev A (Tender Issue)',
     revBLabel: 'Rev B (Construction Issue - Bedroom Extended)'
@@ -91,6 +94,9 @@ export const SAMPLE_SHEETS: DrawingSheet[] = [
       }
     ],
     defaultScale: '1:100',
+    scaleConfirmed: true,
+    scaleMethod: 'standard',
+    rotation: 0,
     hasRevisions: false,
     revALabel: 'Rev A'
   },
@@ -109,6 +115,9 @@ export const SAMPLE_SHEETS: DrawingSheet[] = [
       }
     ],
     defaultScale: '1:100',
+    scaleConfirmed: true,
+    scaleMethod: 'standard',
+    rotation: 0,
     hasRevisions: false,
     revALabel: 'Rev A'
   }

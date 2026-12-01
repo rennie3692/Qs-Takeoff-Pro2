@@ -36,7 +36,9 @@ import {
   X,
   Check,
   Hand,
-  MousePointer
+  MousePointer,
+  RotateCcw,
+  RotateCw
 } from 'lucide-react';
 
 interface BlueprintCanvasProps {
@@ -60,6 +62,8 @@ interface BlueprintCanvasProps {
   isSideBySideView?: boolean;
   onChangePage?: (sheetId: string, pageNum: number) => void;
   onSelectTool?: (tool: 'select' | 'line' | 'polygon' | 'rectangle' | 'void' | 'count' | 'calibrate') => void;
+  onRotateSheet?: (delta: 90 | -90) => void;
+  simplifiedHud?: boolean;
 }
 
 export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
@@ -82,7 +86,9 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   onToggleMagnifier,
   isSideBySideView = false,
   onChangePage,
-  onSelectTool
+  onSelectTool,
+  onRotateSheet,
+  simplifiedHud = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -115,6 +121,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
     zoneId: string;
   } | null>(null);
   const [calibrationInputMeters, setCalibrationInputMeters] = useState<string>('5.0');
+  const [calibrationUnit, setCalibrationUnit] = useState<'m' | 'mm'>('m');
 
   // Reset calibration when activeTool changes
   React.useEffect(() => {
@@ -706,123 +713,192 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
         touchAction: 'none'
       }}
     >
-      {/* Top HUD Controls - Responsive on Mobile */}
-      <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-md px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-sm text-xs text-slate-800 max-w-[calc(100vw-130px)] sm:max-w-none overflow-hidden">
-        <div className="flex items-center gap-1.5 font-bold text-blue-700 shrink-0">
-          <Layers className="w-4 h-4" />
-          <span className="truncate max-w-[85px] sm:max-w-none">{sheet.title}</span>
-        </div>
+      {/* Top HUD Controls - Shown only when not using simplifiedHud */}
+      {!simplifiedHud && (
+        <>
+          <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur-md px-2.5 sm:px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-sm text-xs text-slate-800 max-w-[calc(100vw-130px)] sm:max-w-none overflow-hidden">
+            <div className="flex items-center gap-1.5 font-bold text-blue-700 shrink-0">
+              <Layers className="w-4 h-4" />
+              <span className="truncate max-w-[85px] sm:max-w-none">{sheet.title}</span>
+            </div>
 
-        {/* Multi-page PDF pagination */}
-        {sheet.pageCount && sheet.pageCount > 1 && (
-          <>
+            {sheet.pageCount && sheet.pageCount > 1 && (
+              <>
+                <span className="text-slate-300 hidden sm:inline">•</span>
+                <div className="hidden sm:flex items-center gap-1 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200 text-xs">
+                  <button
+                    disabled={(sheet.currentPage || 1) <= 1}
+                    onClick={() => onChangePage?.(sheet.id, (sheet.currentPage || 1) - 1)}
+                    className="px-1 text-slate-600 hover:text-slate-900 disabled:opacity-30 disabled:hover:text-slate-600 font-bold cursor-pointer"
+                    title="Previous PDF Page"
+                  >
+                    ◀
+                  </button>
+                  <span className="font-mono text-blue-700 font-bold text-[11px]">
+                    {sheet.currentPage || 1}/{sheet.pageCount}
+                  </span>
+                  <button
+                    disabled={(sheet.currentPage || 1) >= sheet.pageCount}
+                    onClick={() => onChangePage?.(sheet.id, (sheet.currentPage || 1) + 1)}
+                    className="px-1 text-slate-600 hover:text-slate-900 disabled:opacity-30 disabled:hover:text-slate-600 font-bold cursor-pointer"
+                    title="Next PDF Page"
+                  >
+                    ▶
+                  </button>
+                </div>
+              </>
+            )}
+
             <span className="text-slate-300 hidden sm:inline">•</span>
-            <div className="hidden sm:flex items-center gap-1 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200 text-xs">
+            <div className="hidden sm:flex items-center gap-1">
+              <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 font-mono font-bold text-[11px]">
+                {activeRevision}
+              </span>
+            </div>
+            <span className="text-slate-300">•</span>
+            <button
+              onClick={onOpenScaleModal}
+              title="Click to change drawing scale"
+              className="flex items-center gap-1 text-teal-800 hover:text-teal-900 bg-teal-50 hover:bg-teal-100 px-2 py-0.5 rounded-md border border-teal-200 transition font-mono font-semibold text-[11px] cursor-pointer shrink-0"
+            >
+              <Compass className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>{activeScale?.ratio}</span>
+            </button>
+          </div>
+
+          <div className="absolute top-3 right-3 z-30 flex items-center gap-1 bg-white/95 backdrop-blur-md p-1 sm:p-1.5 rounded-xl border border-slate-200 shadow-sm">
+            <button
+              onClick={onToggleMagnet}
+              title="Snap to corners and lines"
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                isMagnetEnabled
+                  ? 'bg-teal-700 text-white shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Snap</span>
+            </button>
+
+            <button
+              onClick={onToggleMagnifier}
+              title="2x Magnifier"
+              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                isMagnifierEnabled
+                  ? 'bg-blue-600 text-white shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Magnifier</span>
+            </button>
+
+            <div className="hidden sm:flex items-center">
+              <div className="h-4 w-[1px] bg-slate-200 mx-1" />
+              <button
+                onClick={() => setZoom(z => Math.min(z * 1.25, 6))}
+                title="Zoom In"
+                className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[11px] font-mono text-slate-500 font-bold px-1 tabular-nums">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                onClick={() => setZoom(z => Math.max(z * 0.8, 0.2))}
+                title="Zoom Out"
+                className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={handleResetZoom}
+                title="Reset Zoom"
+                className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Clean Minimal Zoom & Page Controls when simplifiedHud is active */}
+      {simplifiedHud && (
+        <>
+          {sheet.pageCount && sheet.pageCount > 1 && (
+            <div className="absolute top-3 left-3 z-30 flex items-center gap-1.5 bg-white/95 backdrop-blur-sm px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-xs text-xs text-slate-700">
               <button
                 disabled={(sheet.currentPage || 1) <= 1}
                 onClick={() => onChangePage?.(sheet.id, (sheet.currentPage || 1) - 1)}
-                className="px-1 text-slate-600 hover:text-slate-900 disabled:opacity-30 disabled:hover:text-slate-600 font-bold cursor-pointer"
-                title="Previous PDF Page"
+                className="px-1.5 py-0.5 rounded hover:bg-slate-100 disabled:opacity-30 font-medium cursor-pointer"
+                title="Previous page"
               >
-                ◀
+                Prev
               </button>
-              <span className="font-mono text-blue-700 font-bold text-[11px]">
-                {sheet.currentPage || 1}/{sheet.pageCount}
+              <span className="font-mono text-slate-900 font-medium tabular-nums">
+                Page {sheet.currentPage || 1} of {sheet.pageCount}
               </span>
               <button
                 disabled={(sheet.currentPage || 1) >= sheet.pageCount}
                 onClick={() => onChangePage?.(sheet.id, (sheet.currentPage || 1) + 1)}
-                className="px-1 text-slate-600 hover:text-slate-900 disabled:opacity-30 disabled:hover:text-slate-600 font-bold cursor-pointer"
-                title="Next PDF Page"
+                className="px-1.5 py-0.5 rounded hover:bg-slate-100 disabled:opacity-30 font-medium cursor-pointer"
+                title="Next page"
               >
-                ▶
+                Next
               </button>
             </div>
-          </>
-        )}
-
-        <span className="text-slate-300 hidden sm:inline">•</span>
-        <div className="hidden sm:flex items-center gap-1">
-          <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700 font-mono font-bold text-[11px]">
-            {activeRevision}
-          </span>
-          {sheet.hasRevisions && (
-            <span className="text-slate-500 text-[11px] truncate max-w-[80px]">
-              {activeRevision === 'RevA' ? sheet.revALabel : sheet.revBLabel}
-            </span>
           )}
-        </div>
-        <span className="text-slate-300">•</span>
-        <button
-          onClick={onOpenScaleModal}
-          title="Click to view scale settings, standard presets, or calibrate ruler"
-          className="flex items-center gap-1 text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-200 transition font-mono font-semibold text-[11px] cursor-pointer shadow-2xs shrink-0"
-        >
-          <Compass className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-          <span>{activeScale?.ratio}</span>
-          <span className="hidden md:inline text-emerald-600 font-normal">({activeScale?.pixelsPerMeter} px/m)</span>
-        </button>
-      </div>
 
-      {/* Top Right Tool Bar Overlay */}
-      <div className="absolute top-3 right-3 z-30 flex items-center gap-1 bg-white/95 backdrop-blur-md p-1 sm:p-1.5 rounded-xl border border-slate-200 shadow-sm">
-        {/* Magnet Snapping Toggle */}
-        <button
-          onClick={onToggleMagnet}
-          title="Vector Magnet Snapping (snaps to vertices, midpoints, orthogonal lines)"
-          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-            isMagnetEnabled
-              ? 'bg-emerald-600 text-white shadow-xs font-semibold'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Magnet</span>
-        </button>
-
-        {/* 2x Magnifier Glass Loupe Toggle */}
-        <button
-          onClick={onToggleMagnifier}
-          title="2x Precision Loupe Magnifier for raster scans"
-          className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-            isMagnifierEnabled
-              ? 'bg-blue-600 text-white shadow-xs font-semibold'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Crosshair className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Loupe</span>
-        </button>
-
-        {/* Desktop Zoom Controls */}
-        <div className="hidden sm:flex items-center">
-          <div className="h-4 w-[1px] bg-slate-200 mx-1" />
-          <button
-            onClick={() => setZoom(z => Math.min(z * 1.25, 6))}
-            title="Zoom In"
-            className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-[11px] font-mono text-slate-500 font-bold px-1">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            onClick={() => setZoom(z => Math.max(z * 0.8, 0.2))}
-            title="Zoom Out"
-            className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleResetZoom}
-            title="Reset Zoom (100%)"
-            className="p-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
+          <div className="hidden sm:flex absolute bottom-4 right-4 z-30 items-center gap-1 bg-white/95 backdrop-blur-sm p-1 rounded-lg border border-slate-200 shadow-xs text-slate-700">
+            {onRotateSheet && (
+              <>
+                <button
+                  onClick={() => onRotateSheet(-90)}
+                  title="Rotate left 90°"
+                  className="p-1.5 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => onRotateSheet(90)}
+                  title="Rotate right 90°"
+                  className="p-1.5 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  <RotateCw className="w-4 h-4" />
+                </button>
+                <div className="h-4 w-px bg-slate-200 mx-0.5" />
+              </>
+            )}
+            <button
+              onClick={() => setZoom(z => Math.max(z * 0.8, 0.2))}
+              title="Zoom out"
+              className="p-1.5 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span className="text-xs font-mono text-slate-600 px-1.5 tabular-nums min-w-[44px] text-center">
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              onClick={() => setZoom(z => Math.min(z * 1.25, 6))}
+              title="Zoom in"
+              className="p-1.5 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <div className="h-4 w-px bg-slate-200 mx-0.5" />
+            <button
+              onClick={handleResetZoom}
+              title="Reset view"
+              className="px-2 py-1 rounded-md hover:bg-slate-100 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+            >
+              Reset
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Mobile Floating Vertical Quick Zoom & Pan Palette */}
       <div className="sm:hidden absolute right-3 top-16 z-30 flex flex-col items-center gap-1.5 bg-white/95 backdrop-blur-md p-1.5 rounded-2xl border border-slate-200 shadow-md">
@@ -900,15 +976,20 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       )}
 
       {/* Floating Calibration Helper on Canvas */}
-      {activeTool === 'calibrate' && calibrationPoints.length === 1 && (
-        <div className="absolute top-14 sm:top-16 left-1/2 -translate-x-1/2 z-40 bg-amber-500 text-slate-900 px-3.5 py-2 rounded-2xl shadow-xl font-bold text-xs animate-bounce flex items-center gap-2">
-          <span>Tap 2nd point to set known dimension</span>
+      {activeTool === 'calibrate' && !pendingCalibration && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 bg-slate-900 text-white px-4 py-2 rounded-lg shadow-lg text-xs flex items-center gap-3 max-w-[92vw]">
+          <Ruler className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span className="font-medium">
+            {calibrationPoints.length === 0
+              ? 'Step 1 of 2: Click the start of a known length on the drawing'
+              : 'Step 2 of 2: Click the end of the known length'}
+          </span>
           <button
             onClick={() => {
               setCalibrationPoints([]);
               onCancelCalibrate?.();
             }}
-            className="text-[11px] bg-amber-700 text-white px-2 py-0.5 rounded-lg cursor-pointer"
+            className="text-xs bg-slate-700 hover:bg-slate-600 text-white px-2.5 py-1 rounded-md cursor-pointer shrink-0"
           >
             Cancel
           </button>
@@ -1789,147 +1870,158 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
         </div>
       )}
 
-      {/* Bottom Floating Scroll & Navigation Controls for non-technical users */}
-      <div className="hidden md:flex absolute bottom-3 left-3 z-30 items-center gap-2">
-        {/* Directional Scroll Controller */}
-        <div className="flex items-center gap-1 bg-white/95 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-sm text-slate-700">
-          <span className="text-xs font-semibold text-slate-600 px-1">Scroll Plan:</span>
-          <button
-            onClick={handleScrollUp}
-            title="Scroll Plan Up"
-            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-          >
-            <ChevronUp className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleScrollDown}
-            title="Scroll Plan Down"
-            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleScrollLeft}
-            title="Scroll Plan Left"
-            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleScrollRight}
-            title="Scroll Plan Right"
-            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleResetZoom}
-            title="Reset Plan to Center"
-            className="px-2.5 py-1 ml-0.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-700 border border-blue-200 transition"
-          >
-            Center
-          </button>
+      {/* Bottom Floating Scroll & Navigation Controls - Hidden in simplifiedHud */}
+      {!simplifiedHud && (
+        <div className="hidden md:flex absolute bottom-3 left-3 z-30 items-center gap-2">
+          <div className="flex items-center gap-1 bg-white/95 backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-sm text-slate-700">
+            <span className="text-xs font-semibold text-slate-600 px-1">Scroll Plan:</span>
+            <button
+              onClick={handleScrollUp}
+              title="Scroll Plan Up"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+            >
+              <ChevronUp className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={handleScrollDown}
+              title="Scroll Plan Down"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={handleScrollLeft}
+              title="Scroll Plan Left"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={handleScrollRight}
+              title="Scroll Plan Right"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={handleResetZoom}
+              title="Reset Plan to Center"
+              className="px-2.5 py-1 ml-0.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-xs font-bold text-blue-700 border border-blue-200 transition"
+            >
+              Center
+            </button>
+          </div>
         </div>
+      )}
 
-        {/* Friendly Instruction Strip */}
-        <div className="hidden sm:flex items-center gap-2 bg-white/95 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-200 text-xs text-slate-700 shadow-sm font-medium">
-          <HelpCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-          {isDrawing ? (
-            <span className="text-blue-700 font-bold">
-              Click anywhere to add corners. Double-click when finished!
-            </span>
-          ) : activeTool === 'select' ? (
-            <span className="text-slate-600">
-              💡 Tip: Use your mouse wheel to scroll up & down. Drag plan to move around.
-            </span>
-          ) : (
-            <span className="text-slate-600">
-              Click on the plan to start measuring. Wheel scrolls up & down.
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Interactive In-App Calibration Confirmation Modal (Replaces blocked window.prompt) */}
+      {/* Interactive In-App Calibration Confirmation Modal */}
       {pendingCalibration && (
         <div
           id="calibration-dialog-backdrop"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
           <div
             id="calibration-dialog-content"
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4"
+            className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-5"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
-                  <Ruler className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    Set Scale from Measured Line
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Enter the known real-world length of this measured line
-                  </p>
-                </div>
+            <div className="flex items-start justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  Enter known length
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Enter the real-world distance between the two points you selected.
+                </p>
               </div>
               <button
                 onClick={() => {
                   setPendingCalibration(null);
                   setCalibrationPoints([]);
                 }}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition"
+                aria-label="Close"
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Measured Pixels Info */}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between">
-              <span className="text-xs text-slate-600 font-medium">
-                Measured on Plan:
-              </span>
-              <span className="text-sm font-mono font-bold text-slate-900">
-                {pendingCalibration.pixelDistance.toFixed(1)} pixels
-              </span>
-            </div>
+            {/* Real Distance Input with m / mm toggle */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-slate-700">
+                  Real-world length
+                </label>
+                <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (calibrationUnit === 'mm') {
+                        const val = parseFloat(calibrationInputMeters);
+                        if (!isNaN(val) && val > 0) setCalibrationInputMeters(String(val / 1000));
+                        setCalibrationUnit('m');
+                      }
+                    }}
+                    className={`px-2.5 py-0.5 rounded-md font-medium cursor-pointer ${
+                      calibrationUnit === 'm'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Meters (m)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (calibrationUnit === 'm') {
+                        const val = parseFloat(calibrationInputMeters);
+                        if (!isNaN(val) && val > 0) setCalibrationInputMeters(String(Math.round(val * 1000)));
+                        setCalibrationUnit('mm');
+                      }
+                    }}
+                    className={`px-2.5 py-0.5 rounded-md font-medium cursor-pointer ${
+                      calibrationUnit === 'mm'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Millimeters (mm)
+                  </button>
+                </div>
+              </div>
 
-            {/* Real Distance Input */}
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Known Real-World Length (in meters):
-              </label>
               <div className="flex items-center">
                 <input
                   type="number"
-                  step="0.01"
-                  min="0.05"
+                  step={calibrationUnit === 'm' ? '0.01' : '10'}
+                  min={calibrationUnit === 'm' ? '0.05' : '50'}
                   autoFocus
                   value={calibrationInputMeters}
                   onChange={e => setCalibrationInputMeters(e.target.value)}
-                  placeholder="5.0"
-                  className="w-full bg-white border border-slate-300 rounded-l-xl px-3 py-2 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
+                  placeholder={calibrationUnit === 'm' ? '5.0' : '5000'}
+                  className="w-full bg-white border border-slate-300 rounded-l-lg px-3.5 py-2 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:border-teal-700 tabular-nums"
                 />
-                <span className="px-3.5 py-2 bg-slate-100 border border-l-0 border-slate-300 rounded-r-xl text-xs font-bold text-slate-600">
-                  meters (m)
+                <span className="px-3.5 py-2 bg-slate-50 border border-l-0 border-slate-300 rounded-r-lg text-xs font-medium text-slate-600">
+                  {calibrationUnit}
                 </span>
               </div>
 
-              {/* Quick Length Preset Chips */}
-              <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                {['1.0', '2.0', '2.4', '3.0', '5.0', '6.0', '10.0'].map(val => (
+              {/* Quick Length Presets */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(calibrationUnit === 'm'
+                  ? ['1.0', '2.4', '3.0', '5.0', '6.0', '7.5', '10.0']
+                  : ['900', '2400', '3000', '5000', '6000', '7500']
+                ).map(val => (
                   <button
                     key={val}
                     type="button"
                     onClick={() => setCalibrationInputMeters(val)}
-                    className={`px-2.5 py-1 text-xs rounded-lg font-mono font-semibold transition ${
+                    className={`px-2.5 py-1 text-xs rounded-md font-mono transition cursor-pointer tabular-nums ${
                       calibrationInputMeters === val
-                        ? 'bg-emerald-600 text-white shadow-xs'
+                        ? 'bg-teal-700 text-white'
                         : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     }`}
                   >
-                    {val}m
+                    {val} {calibrationUnit}
                   </button>
                 ))}
               </div>
@@ -1937,51 +2029,57 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
 
             {/* Live Computed Calibration Preview */}
             {(() => {
-              const meters = parseFloat(calibrationInputMeters);
+              const rawVal = parseFloat(calibrationInputMeters);
+              const meters = calibrationUnit === 'mm' ? rawVal / 1000 : rawVal;
               if (isNaN(meters) || meters <= 0) return null;
               const pxPerM = Math.round((pendingCalibration.pixelDistance / meters) * 10) / 10;
-              const approxRatio = `1:${Math.round(4000 / pxPerM)}`;
+              const approxRatio = `1:${Math.max(1, Math.round(4000 / pxPerM))}`;
               return (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-900 space-y-1">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs space-y-1.5">
                   <div className="flex justify-between">
-                    <span className="text-emerald-700">Calculated Screen Scale:</span>
-                    <span className="font-mono font-bold text-emerald-900">{pxPerM} px / meter</span>
+                    <span className="text-slate-600">Measured line on drawing</span>
+                    <span className="font-mono font-medium text-slate-900 tabular-nums">
+                      {pendingCalibration.pixelDistance.toFixed(0)} px = {meters.toFixed(2)} m
+                    </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-emerald-700">Estimated Architectural Scale:</span>
-                    <span className="font-mono font-bold text-emerald-900">~{approxRatio}</span>
+                    <span className="text-slate-600">Calculated scale</span>
+                    <span className="font-mono font-semibold text-teal-800 tabular-nums">
+                      ~{approxRatio} ({pxPerM} px/m)
+                    </span>
                   </div>
                 </div>
               );
             })()}
 
             {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {
                   setPendingCalibration(null);
                   setCalibrationPoints([]);
                 }}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
+                className="text-sm font-medium text-slate-600 hover:text-slate-900 transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  const meters = parseFloat(calibrationInputMeters);
+                  const rawVal = parseFloat(calibrationInputMeters);
+                  const meters = calibrationUnit === 'mm' ? rawVal / 1000 : rawVal;
                   if (!isNaN(meters) && meters > 0 && onCalibrateZone) {
                     const pxPerM = Math.round((pendingCalibration.pixelDistance / meters) * 10) / 10;
-                    const approxRatio = `1:${Math.round(4000 / pxPerM)}`;
+                    const approxRatio = `1:${Math.max(1, Math.round(4000 / pxPerM))}`;
                     onCalibrateZone(pendingCalibration.zoneId, pendingCalibration.pixelDistance, meters, approxRatio);
                   }
                   setPendingCalibration(null);
                   setCalibrationPoints([]);
                 }}
-                className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition"
+                className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition cursor-pointer"
               >
-                Save & Apply Scale
+                Confirm scale
               </button>
             </div>
           </div>

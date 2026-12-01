@@ -74,7 +74,7 @@ export const FolderManager: React.FC<FolderManagerProps> = ({
   };
 
   return (
-    <aside className="w-80 h-full bg-white border-r border-slate-200 flex flex-col text-slate-800 select-none overflow-hidden font-sans">
+    <aside className="w-full h-full bg-white flex flex-col text-slate-800 select-none overflow-hidden font-sans">
       {/* Side Panel Header */}
       <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
         <div className="flex items-center gap-2 text-slate-900 font-bold text-xs uppercase tracking-wider">
