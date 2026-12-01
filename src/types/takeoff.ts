@@ -96,14 +96,81 @@ export interface ScaleZone {
   isDefault: boolean;
 }
 
+export type MeasurementSource = 'manual' | 'ai';
+
+export type VerificationStatus = 'unverified' | 'verified' | 'flagged';
+
+export type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'failed';
+
+export type AppModule =
+  | 'dashboard'
+  | 'projects'
+  | 'drawings'
+  | 'ai-takeoff'
+  | 'manual-takeoff'
+  | 'boq'
+  | 'rate-library'
+  | 'cost-estimates'
+  | 'reports'
+  | 'settings';
+
+export interface ActivityEvent {
+  id: string;
+  timestamp: number;
+  type:
+    | 'project_created'
+    | 'project_updated'
+    | 'drawing_uploaded'
+    | 'scale_confirmed'
+    | 'ai_takeoff'
+    | 'measurement_added'
+    | 'measurement_updated'
+    | 'measurement_verified'
+    | 'rate_applied'
+    | 'export_generated';
+  message: string;
+  projectId: string;
+  projectName: string;
+}
+
+export interface RateLibraryItem {
+  id: string;
+  code: string;
+  description: string;
+  trade: string;
+  unit: string;
+  unitRate: number;
+  notes?: string;
+  updatedAt: number;
+}
+
+export interface CostEstimateAdjustments {
+  preliminariesPercent: number;
+  contingencyPercent: number;
+  overheadProfitPercent: number;
+  taxPercent: number;
+}
+
+export interface AppSettings {
+  defaultCurrencyCode: string;
+  defaultWallHeight: number;
+  defaultWallThickness: number;
+  defaultSlabThickness: number;
+  snapEnabledByDefault: boolean;
+  autosaveEnabled: boolean;
+  sidebarCollapsed: boolean;
+}
+
 export interface MeasurementItem {
   id: string;            // internal runtime ID
   uid: string;           // persistent unique ID for revision linking & sync
   name: string;
+  customDescription?: string;
   folderId: string;
   subFolderId?: string;
+  sheetId?: string;
   tool: 'line' | 'polygon' | 'rectangle' | 'void' | 'count';
-  points: Point[];       // in canvas coordinate space
+  points: Point[];       // in canvas coordinate space (never fabricated if empty)
   color: string;
   scaleZoneId: string;
   recipeType: RecipeType;
@@ -117,6 +184,12 @@ export interface MeasurementItem {
   syncLinkedId?: string; // Links Rev A and Rev B items
   timestamp: number;
   notes?: string;
+  source?: MeasurementSource;
+  verificationStatus?: VerificationStatus;
+  verifiedAt?: number;
+  tradeOverride?: string;
+  unitRateOverride?: number;
+  rowRateOverrides?: Record<string, number>;
 }
 
 export interface CalculatedRow {
@@ -124,6 +197,7 @@ export interface CalculatedRow {
   measurementId: string;
   measurementUid: string;
   itemName: string;
+  customDescription?: string;
   folderId: string;
   folderName: string;
   folderMultiplier: number;
@@ -140,6 +214,9 @@ export interface CalculatedRow {
   isUnlinked: boolean;
   revision: 'RevA' | 'RevB';
   color: string;
+  source: MeasurementSource;
+  verificationStatus: VerificationStatus;
+  hasGeometry: boolean;
 }
 
 export interface FolderNode {
@@ -209,5 +286,8 @@ export interface TakeoffProject {
   createdAt: number;
   updatedAt: number;
   isSample?: boolean;
+  status?: 'active' | 'completed';
+  costAdjustments?: CostEstimateAdjustments;
+  activities?: ActivityEvent[];
 }
 

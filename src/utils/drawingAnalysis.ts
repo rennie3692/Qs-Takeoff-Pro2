@@ -169,7 +169,7 @@ export function convertDetectedElementsToMeasurements(
         name: el.name,
         folderId: defaultFolderId,
         tool: 'line',
-        points: el.points,
+        points: Array.isArray(el.points) ? el.points : [],
         color,
         scaleZoneId,
         recipeType: 'wall',
@@ -185,7 +185,9 @@ export function convertDetectedElementsToMeasurements(
         isUnlinkedMultiplier: false,
         revision: 'RevA',
         timestamp: now + index,
-        notes: 'Identified automatically from drawing — please review and adjust if needed.'
+        source: 'ai',
+        verificationStatus: 'unverified',
+        notes: 'Identified automatically from drawing — please review and verify.'
       };
     }
 
@@ -198,7 +200,7 @@ export function convertDetectedElementsToMeasurements(
         name: el.name,
         folderId: defaultFolderId,
         tool: 'count',
-        points: el.points,
+        points: Array.isArray(el.points) ? el.points : [],
         color,
         scaleZoneId,
         recipeType: 'count',
@@ -211,7 +213,9 @@ export function convertDetectedElementsToMeasurements(
         isUnlinkedMultiplier: false,
         revision: 'RevA',
         timestamp: now + index,
-        notes: 'Identified automatically from drawing — please review and adjust if needed.'
+        source: 'ai',
+        verificationStatus: 'unverified',
+        notes: 'Identified automatically from drawing — please review and verify.'
       };
     }
 
@@ -222,7 +226,7 @@ export function convertDetectedElementsToMeasurements(
       name: el.name,
       folderId: defaultFolderId,
       tool: 'polygon',
-      points: el.points,
+      points: Array.isArray(el.points) ? el.points : [],
       color,
       scaleZoneId,
       recipeType: 'floor',
@@ -239,7 +243,9 @@ export function convertDetectedElementsToMeasurements(
       isUnlinkedMultiplier: false,
       revision: 'RevA',
       timestamp: now + index,
-      notes: 'Identified automatically from drawing — please review and adjust if needed.'
+      source: 'ai',
+      verificationStatus: 'unverified',
+      notes: 'Identified automatically from drawing — please review and verify.'
     };
   });
 }

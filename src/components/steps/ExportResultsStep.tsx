@@ -20,6 +20,7 @@ interface ExportResultsStepProps {
   onExportJson: () => void;
   onBackToBoQ: () => void;
   onBackHome: () => void;
+  onExportLogged?: (format: string) => void;
 }
 
 export const ExportResultsStep: React.FC<ExportResultsStepProps> = ({
@@ -30,7 +31,8 @@ export const ExportResultsStep: React.FC<ExportResultsStepProps> = ({
   activeScaleRatio,
   onExportJson,
   onBackToBoQ,
-  onBackHome
+  onBackHome,
+  onExportLogged
 }) => {
   const [includeFormulas, setIncludeFormulas] = useState(true);
   const [exportedMessage, setExportedMessage] = useState<string | null>(null);
@@ -60,8 +62,11 @@ export const ExportResultsStep: React.FC<ExportResultsStepProps> = ({
   const handleDownloadCsv = () => {
     const baseHeaders = [
       'Item Description',
+      'Specification Notes',
       'Location',
-      'Category',
+      'Trade',
+      'Origin',
+      'Verification',
       'Total Quantity',
       'Unit',
       `Unit Rate (${currency.code})`,
@@ -70,8 +75,11 @@ export const ExportResultsStep: React.FC<ExportResultsStepProps> = ({
 
     const detailedHeaders = [
       'Item Description',
+      'Specification Notes',
       'Location',
-      'Category',
+      'Trade',
+      'Origin',
+      'Verification',
       'Gross Quantity',
       'Deductions',
       'Deduction Notes',
@@ -90,12 +98,23 @@ export const ExportResultsStep: React.FC<ExportResultsStepProps> = ({
     const clean = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
 
     rows.forEach(r => {
+      const originLabel = r.source === 'ai' ? 'AI-Generated' : 'Manual';
+      const verifLabel =
+        r.verificationStatus === 'verified'
+          ? 'Verified'
+          : r.verificationStatus === 'flagged'
+          ? 'Flagged'
+          : 'Unverified';
+
       if (includeFormulas) {
         csvLines.push(
           [
             clean(r.itemName),
+            clean(r.customDescription || ''),
             clean(r.folderName),
             clean(r.trade),
+            clean(originLabel),
+            clean(verifLabel),
             clean(formatDim(r.grossQty)),
             clean(formatDim(r.deductions)),
             clean(r.deductionNotes),
@@ -113,8 +132,11 @@ export const ExportResultsStep: React.FC<ExportResultsStepProps> = ({
         csvLines.push(
           [
             clean(r.itemName),
+            clean(r.customDescription || ''),
             clean(r.folderName),
             clean(r.trade),
+            clean(originLabel),
+            clean(verifLabel),
             clean(formatDim(r.factoredTotal)),
             clean(r.unit),
             clean(r.unitRate || 0),
@@ -136,30 +158,31 @@ export const ExportResultsStep: React.FC<ExportResultsStepProps> = ({
     URL.revokeObjectURL(url);
 
     setExportedMessage('Bill of Quantities downloaded as CSV (opens directly in Excel or Google Sheets).');
+    onExportLogged?.('CSV Bill of Quantities');
   };
 
   const handlePrintPdf = () => {
     window.print();
     setExportedMessage('Print dialog opened. Choose "Save as PDF" to keep a clean copy.');
+    onExportLogged?.('Printable PDF Summary');
   };
 
   const handleSaveBackup = () => {
     onExportJson();
     setExportedMessage('Project backup file downloaded.');
+    onExportLogged?.('JSON Project Backup');
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-[#f8fafc] px-4 sm:px-6 py-8 sm:py-12">
-      <div className="max-w-3xl mx-auto space-y-8">
+    <div className="h-full overflow-y-auto bg-[#f8fafc] px-4 sm:px-6 py-6 sm:py-8">
+      <div className="max-w-4xl mx-auto space-y-6">
         {/* Heading */}
-        <div className="space-y-2 no-print">
-          <p className="text-xs font-medium text-teal-700">Step 6 of 6</p>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
-            Export your results
-          </h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            Your Bill of Quantities is ready. Download an Excel-compatible spreadsheet, print a
-            summary for clients, or save a project backup.
+        <div className="space-y-1 no-print pb-4 border-b border-slate-200">
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+            Reports & Exports
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            Export your Bill of Quantities for <strong className="text-slate-800">{project.name}</strong> as an Excel-compatible CSV, printable PDF summary, or JSON archive.
           </p>
         </div>
 

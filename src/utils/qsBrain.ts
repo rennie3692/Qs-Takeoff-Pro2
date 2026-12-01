@@ -9,7 +9,10 @@ import {
   CeilingRecipeConfig,
   FloorRecipeConfig,
   CountRecipeConfig,
-  EdgeTag
+  EdgeTag,
+  MeasurementSource,
+  VerificationStatus,
+  RateLibraryItem
 } from '../types/takeoff';
 import {
   lineLengthMeters,
@@ -21,13 +24,30 @@ import {
   formatDim
 } from './geometry';
 
+export function inferMeasurementSource(m: MeasurementItem): MeasurementSource {
+  if (m.source === 'ai' || m.source === 'manual') return m.source;
+  return m.id.startsWith('m_ai_') ? 'ai' : 'manual';
+}
+
+export function inferVerificationStatus(m: MeasurementItem): VerificationStatus {
+  return m.verificationStatus || 'unverified';
+}
+
+export function measurementHasGeometry(m: MeasurementItem): boolean {
+  if (!Array.isArray(m.points) || m.points.length === 0) return false;
+  if (m.tool === 'count') return m.points.length >= 1;
+  if (m.tool === 'line') return m.points.length >= 2;
+  return m.points.length >= 3;
+}
+
 /**
  * Calculates all row items for the measurement sheet according to the QS Brain rules
  */
 export function calculateMeasurementRows(
   measurements: MeasurementItem[],
   folders: FolderNode[],
-  scaleZones: ScaleZone[]
+  scaleZones: ScaleZone[],
+  rateLibrary?: RateLibraryItem[]
 ): CalculatedRow[] {
   const rows: CalculatedRow[] = [];
   const folderMap = new Map<string, FolderNode>();
@@ -39,6 +59,48 @@ export function calculateMeasurementRows(
   for (const sz of scaleZones) {
     scaleMap.set(sz.id, sz);
   }
+
+  const pushRow = (
+    m: MeasurementItem,
+    base: Omit<CalculatedRow, 'source' | 'verificationStatus' | 'hasGeometry' | 'customDescription'>
+  ) => {
+    const resolvedTrade = m.tradeOverride?.trim() || base.trade;
+    let resolvedRate = base.unitRate ?? 0;
+
+    if (rateLibrary && rateLibrary.length > 0 && base.unitRate !== 0) {
+      const match = rateLibrary.find(
+        r =>
+          r.trade.toLowerCase() === resolvedTrade.toLowerCase() &&
+          r.unit.toLowerCase() === base.unit.toLowerCase()
+      );
+      if (match) {
+        resolvedRate = match.unitRate;
+      }
+    }
+
+    if (typeof m.unitRateOverride === 'number' && !Number.isNaN(m.unitRateOverride)) {
+      resolvedRate = m.unitRateOverride;
+    }
+
+    if (
+      m.rowRateOverrides &&
+      typeof m.rowRateOverrides[base.id] === 'number' &&
+      !Number.isNaN(m.rowRateOverrides[base.id])
+    ) {
+      resolvedRate = m.rowRateOverrides[base.id];
+    }
+
+    rows.push({
+      ...base,
+      trade: resolvedTrade,
+      unitRate: resolvedRate,
+      totalCost: base.factoredTotal * resolvedRate,
+      customDescription: m.customDescription,
+      source: inferMeasurementSource(m),
+      verificationStatus: inferVerificationStatus(m),
+      hasGeometry: measurementHasGeometry(m)
+    });
+  };
 
   // Pre-calculate Door Counts and Dimensions per folder for Method 2 Door Deductions
   const folderDoorStats = new Map<string, { count: number; totalWidth: number; items: string[] }>();
@@ -133,7 +195,7 @@ export function calculateMeasurementRows(
 
         // 1. Linear Length
         if (cfg.outputLinear ?? true) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_wall_len`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -171,7 +233,7 @@ export function calculateMeasurementRows(
           }
           const netArea = Math.max(0, grossArea - deduction);
 
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_wall_area`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -201,7 +263,7 @@ export function calculateMeasurementRows(
         // 3. Wall Volume (Length * Height * Thickness)
         if (cfg.outputVolume ?? true) {
           const grossVol = length * height * thickness;
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_wall_vol`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -228,7 +290,7 @@ export function calculateMeasurementRows(
         // 4. Formwork (Optional)
         if (cfg.outputFormwork) {
           const formworkArea = 2 * length * height;
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_wall_formwork`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -265,7 +327,7 @@ export function calculateMeasurementRows(
 
         // 1. Centerline length
         if (cfg.outputCenterline ?? true) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_trench_cl`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -292,7 +354,7 @@ export function calculateMeasurementRows(
         // 2. Trench Excavation Volume (Length * Width * Depth)
         if (cfg.outputVolume ?? true) {
           const vol = length * width * depth;
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_trench_vol`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -319,7 +381,7 @@ export function calculateMeasurementRows(
         // 3. Trench Bedding / Foundation Bottom Area
         if (cfg.outputBeddingArea ?? true) {
           const area = length * width;
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_trench_bedding`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -346,7 +408,7 @@ export function calculateMeasurementRows(
         // 4. Shoring / Earthwork support (2 * Length * Depth)
         if (cfg.outputShoring) {
           const shoring = 2 * length * depth;
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_trench_shoring`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -384,7 +446,7 @@ export function calculateMeasurementRows(
 
         // 1. 2D Plan Area
         if (cfg.outputPlanArea) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_roof_plan`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -410,7 +472,7 @@ export function calculateMeasurementRows(
 
         // 2. True Sloped Roof Area (Plan Area / cos(Pitch))
         if (cfg.outputSlopedArea ?? true) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_roof_sloped`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -450,7 +512,7 @@ export function calculateMeasurementRows(
         }
 
         if ((cfg.outputRidge ?? true) && edgeTotals.ridge > 0) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_roof_ridge`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -475,7 +537,7 @@ export function calculateMeasurementRows(
         }
 
         if ((cfg.outputValley ?? true) && edgeTotals.valley > 0) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_roof_valley`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -500,7 +562,7 @@ export function calculateMeasurementRows(
         }
 
         if ((cfg.outputEave ?? true) && edgeTotals.eave > 0) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_roof_eave`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -525,7 +587,7 @@ export function calculateMeasurementRows(
         }
 
         if ((cfg.outputHip ?? true) && edgeTotals.hip > 0) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_roof_hip`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -550,7 +612,7 @@ export function calculateMeasurementRows(
         }
 
         if ((cfg.outputRake ?? true) && edgeTotals.rake > 0) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_roof_rake`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -605,7 +667,7 @@ export function calculateMeasurementRows(
               ? `${formatDim(rawCeilingArea)}m² - ${formatDim(voidDeduction)}m² (Void) = ${formatDim(netPlanArea)}m²`
               : `${formatDim(netPlanArea)}m²`;
 
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_ceiling_total`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -637,7 +699,7 @@ export function calculateMeasurementRows(
 
         // 2. Auto-Cornice (Perimeter)
         if (cfg.outputCornice ?? true) {
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_ceiling_cornice`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -684,7 +746,7 @@ export function calculateMeasurementRows(
               ? `${formatDim(rawFloorArea)}m² - ${formatDim(voidDeduction)}m² (Auto-Void) = ${formatDim(netArea)}m²`
               : `${formatDim(rawFloorArea)}m² (Shoelace)`;
 
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_floor_area`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -714,7 +776,7 @@ export function calculateMeasurementRows(
         // 2. Concrete Slab Volume (Net Area * Thickness)
         if (cfg.outputSlabVolume) {
           const slabVol = netArea * thickness;
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_floor_slab_vol`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -755,7 +817,7 @@ export function calculateMeasurementRows(
               ? `${formatDim(perimeter)}m (Perimeter) - ${formatDim(doorDeduction)}m (${doorInfo?.count} Doors @ ${formatDim(doorInfo?.totalWidth! / doorInfo?.count!)}m) = ${formatDim(netSkirting)}m`
               : `${formatDim(perimeter)}m (Perimeter without door deduction)`;
 
-          rows.push({
+          pushRow(m, {
             id: `${m.id}_floor_skirting`,
             measurementId: m.id,
             measurementUid: m.uid,
@@ -790,7 +852,7 @@ export function calculateMeasurementRows(
         const unitRate = cfg.unitRate ?? 220.0;
         const itemType = cfg.itemType || 'Count Item';
 
-        rows.push({
+        pushRow(m, {
           id: `${m.id}_count`,
           measurementId: m.id,
           measurementUid: m.uid,
@@ -827,7 +889,7 @@ export function calculateMeasurementRows(
         const val = area > 0 ? area : len;
         const unit = area > 0 ? 'm²' : 'm';
 
-        rows.push({
+        pushRow(m, {
           id: `${m.id}_custom`,
           measurementId: m.id,
           measurementUid: m.uid,

@@ -64,6 +64,8 @@ interface BlueprintCanvasProps {
   onSelectTool?: (tool: 'select' | 'line' | 'polygon' | 'rectangle' | 'void' | 'count' | 'calibrate') => void;
   onRotateSheet?: (delta: 90 | -90) => void;
   simplifiedHud?: boolean;
+  focusTrigger?: { id: string; nonce: number } | null;
+  showAnnotations?: boolean;
 }
 
 export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
@@ -88,7 +90,9 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
   onChangePage,
   onSelectTool,
   onRotateSheet,
-  simplifiedHud = false
+  simplifiedHud = false,
+  focusTrigger = null,
+  showAnnotations = true
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -130,6 +134,37 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
       setPendingCalibration(null);
     }
   }, [activeTool]);
+
+  // Auto-center viewport when a linked measurement with valid geometry is focused from the takeoff table
+  React.useEffect(() => {
+    if (!focusTrigger || !containerRef.current) return;
+    const target = measurements.find(m => m.id === focusTrigger.id);
+    if (!target || !Array.isArray(target.points) || target.points.length === 0) return;
+
+    const xs = target.points.map(p => p.x);
+    const ys = target.points.map(p => p.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+
+    const rect = containerRef.current.getBoundingClientRect();
+    const boxW = Math.max(80, maxX - minX);
+    const boxH = Math.max(80, maxY - minY);
+    const idealZoom = Math.min(
+      2.2,
+      Math.max(0.85, Math.min((rect.width * 0.55) / boxW, (rect.height * 0.55) / boxH))
+    );
+    const nextZoom = Number.isFinite(idealZoom) ? idealZoom : zoom;
+
+    setZoom(nextZoom);
+    setPan({
+      x: rect.width / 2 - centerX * nextZoom,
+      y: rect.height / 2 - centerY * nextZoom
+    });
+  }, [focusTrigger]);
 
   // Escape key cancels calibration or current drawing
   React.useEffect(() => {
@@ -1387,12 +1422,25 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                   />
                 )}
 
+                {/* Selection Halo */}
+                {isSelected && (
+                  <polyline
+                    points={m.points.map(p => `${p.x},${p.y}`).join(' ')}
+                    fill="none"
+                    stroke="#0d9488"
+                    strokeWidth="9"
+                    strokeOpacity="0.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+
                 {/* Primary center line */}
                 <polyline
                   points={m.points.map(p => `${p.x},${p.y}`).join(' ')}
                   fill="none"
-                  stroke={isSelected ? '#ffffff' : m.color}
-                  strokeWidth={isSelected ? 4.5 : 3}
+                  stroke={isSelected ? '#0f172a' : m.color}
+                  strokeWidth={isSelected ? 4 : 3}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
@@ -1417,7 +1465,7 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 ))}
 
                 {/* Dimension callout label */}
-                {m.points.length >= 2 && (
+                {showAnnotations && m.points.length >= 2 && (
                   <text
                     x={(m.points[0].x + m.points[1].x) / 2}
                     y={(m.points[0].y + m.points[1].y) / 2 - 8}
@@ -1449,13 +1497,24 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                 }}
                 className="cursor-pointer"
               >
+                {/* Selection boundary halo */}
+                {isSelected && (
+                  <polygon
+                    points={m.points.map(p => `${p.x},${p.y}`).join(' ')}
+                    fill="none"
+                    stroke="#0d9488"
+                    strokeWidth="6"
+                    strokeOpacity="0.45"
+                  />
+                )}
+
                 {/* Polygon body */}
                 <polygon
                   points={m.points.map(p => `${p.x},${p.y}`).join(' ')}
                   fill={isVoid ? 'url(#void-hatch)' : m.color}
-                  fillOpacity={isVoid ? 0.9 : isSelected ? 0.45 : 0.25}
-                  stroke={isSelected ? '#ffffff' : m.color}
-                  strokeWidth={isSelected ? 3 : 2}
+                  fillOpacity={isVoid ? 0.9 : isSelected ? 0.42 : 0.24}
+                  stroke={isSelected ? '#0f172a' : m.color}
+                  strokeWidth={isSelected ? 2.5 : 2}
                   strokeDasharray={isVoid ? '4 2' : 'none'}
                 />
 
@@ -1527,38 +1586,39 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
                   />
                 ))}
 
-                {/* Edge Length Labels along perimeter segments (Wireframe: 14.2m, 28.5m) */}
-                {edges.map((edge, eIdx) => {
-                  const midX = (edge.p1.x + edge.p2.x) / 2;
-                  const midY = (edge.p1.y + edge.p2.y) / 2;
-                  return (
-                    <g key={`dim-${eIdx}`} pointerEvents="none">
-                      <rect
-                        x={midX - 18}
-                        y={midY - 8}
-                        width="36"
-                        height="16"
-                        rx="4"
-                        fill="#333331"
-                        fillOpacity="0.85"
-                      />
-                      <text
-                        x={midX}
-                        y={midY + 3.5}
-                        fill="#ffffff"
-                        fontSize="9"
-                        fontFamily="monospace"
-                        fontWeight="bold"
-                        textAnchor="middle"
-                      >
-                        {formatDim(edge.lengthMeters)}m
-                      </text>
-                    </g>
-                  );
-                })}
+                {/* Edge Length Labels along perimeter segments */}
+                {showAnnotations &&
+                  edges.map((edge, eIdx) => {
+                    const midX = (edge.p1.x + edge.p2.x) / 2;
+                    const midY = (edge.p1.y + edge.p2.y) / 2;
+                    return (
+                      <g key={`dim-${eIdx}`} pointerEvents="none">
+                        <rect
+                          x={midX - 18}
+                          y={midY - 8}
+                          width="36"
+                          height="16"
+                          rx="4"
+                          fill="#1e293b"
+                          fillOpacity="0.88"
+                        />
+                        <text
+                          x={midX}
+                          y={midY + 3.5}
+                          fill="#ffffff"
+                          fontSize="9"
+                          fontFamily="monospace"
+                          fontWeight="bold"
+                          textAnchor="middle"
+                        >
+                          {formatDim(edge.lengthMeters)}m
+                        </text>
+                      </g>
+                    );
+                  })}
 
                 {/* Area Tag Label */}
-                {m.points.length >= 3 && (
+                {showAnnotations && m.points.length >= 3 && (
                   <text
                     x={m.points.reduce((sum, p) => sum + p.x, 0) / m.points.length}
                     y={m.points.reduce((sum, p) => sum + p.y, 0) / m.points.length}
@@ -1589,7 +1649,10 @@ export const BlueprintCanvas: React.FC<BlueprintCanvasProps> = ({
               >
                 {m.points.map((pt, idx) => (
                   <g key={idx} transform={`translate(${pt.x}, ${pt.y})`}>
-                    <circle r={isSelected ? 8 : 6.5} fill={m.color} stroke="#ffffff" strokeWidth="1.5" />
+                    {isSelected && (
+                      <circle r="13" fill="none" stroke="#0d9488" strokeWidth="3" strokeOpacity="0.7" />
+                    )}
+                    <circle r={isSelected ? 8.5 : 6.5} fill={m.color} stroke="#ffffff" strokeWidth="1.5" />
                     <text
                       y="3.5"
                       fill="#ffffff"
